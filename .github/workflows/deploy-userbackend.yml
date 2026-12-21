@@ -17,7 +17,7 @@ permissions:
 
 env:
   AWS_REGION: us-east-1
-  AWS_ACCOUNT_ID: '974183939611'
+  AWS_ACCOUNT_ID: '974187939611'
   ECR_REPOSITORY: shivaya/userbackend
   ECS_CLUSTER: shivayam-userbackend
   ECS_SERVICE: userbackend-service
@@ -29,13 +29,11 @@ jobs:
 
     steps:
 
-      # STEP 1: Checkout GitHub repository
+      # 1. Checkout GitHub repository
       - name: Checkout source code
         uses: actions/checkout@v4
 
-      # STEP 2: Inspect OIDC claims
-      # This step prints selected claims only.
-      # It never prints the actual token.
+      # 2. Debug GitHub OIDC claims
       - name: Debug GitHub OIDC claims
         shell: bash
         run: |
@@ -56,19 +54,12 @@ jobs:
           import base64
 
           token = os.environ["OIDC_TOKEN"]
-          parts = token.split(".")
-
-          if len(parts) != 3:
-              raise SystemExit("Invalid JWT format")
-
-          payload = parts[1]
+          payload = token.split(".")[1]
           payload += "=" * (-len(payload) % 4)
 
           claims = json.loads(
               base64.urlsafe_b64decode(payload)
           )
-
-          print("========== GITHUB OIDC CLAIMS ==========")
 
           for key in [
               "iss",
@@ -76,37 +67,31 @@ jobs:
               "sub",
               "repository",
               "repository_id",
-              "repository_owner",
               "repository_owner_id",
               "ref"
           ]:
               print(f"{key}: {claims.get(key)}")
-
-          print("========================================")
           PY
 
-          unset ID_TOKEN TOKEN_JSON
-
-      # STEP 3: Authenticate to AWS using OIDC
+      # 3. Configure AWS credentials using OIDC
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: arn:aws:iam::974183939611:role/github-actions-userbackend-role
+          role-to-assume: arn:aws:iam::974187939611:role/github-actions-userbackend-role
           aws-region: us-east-1
           audience: sts.amazonaws.com
-          allowed-account-ids: 974183939611
 
-      # STEP 4: Verify AWS account
+      # 4. Verify AWS connection
       - name: Verify AWS identity
         run: |
           aws sts get-caller-identity
 
-      # STEP 5: Login to Amazon ECR
+      # 5. Login to Amazon ECR
       - name: Login to Amazon ECR
         id: ecr
         uses: aws-actions/amazon-ecr-login@v2
 
-      # STEP 6: Build and push Docker image
+      # 6. Build and push Docker image
       - name: Build and push Docker image
         env:
           ECR_REGISTRY: ${{ steps.ecr.outputs.registry }}
@@ -128,24 +113,22 @@ jobs:
           docker push \
             "$ECR_REGISTRY/$ECR_REPOSITORY:latest"
 
-      # STEP 7: Deploy updated image to ECS
+      # 7. Deploy updated image to ECS
       - name: Deploy to ECS
         run: |
-          set -euo pipefail
-
           aws ecs update-service \
             --cluster "$ECS_CLUSTER" \
             --service "$ECS_SERVICE" \
             --force-new-deployment
 
-      # STEP 8: Wait for ECS deployment
+      # 8. Wait for ECS deployment
       - name: Wait for ECS service stability
         run: |
           aws ecs wait services-stable \
             --cluster "$ECS_CLUSTER" \
             --services "$ECS_SERVICE"
 
-      # STEP 9: Deployment summary
+      # 9. Deployment summary
       - name: Deployment completed
         run: |
           echo "Docker image pushed successfully."
