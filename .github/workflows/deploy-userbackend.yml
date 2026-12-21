@@ -6,8 +6,10 @@ on:
     branches:
       - main
     paths:
-      - 'backend/**'
-      - '.github/workflows/deploy-userbackend.yml'
+      - 'Dockerfile'
+      - 'package.json'
+      - 'server.js'
+      - '.github/workflows/**'
 
   workflow_dispatch:
 
@@ -17,7 +19,6 @@ permissions:
 
 env:
   AWS_REGION: us-east-1
-  AWS_ACCOUNT_ID: '974187939611'
   ECR_REPOSITORY: shivaya/userbackend
   ECS_CLUSTER: shivayam-userbackend
   ECS_SERVICE: userbackend-service
@@ -28,52 +29,9 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-
-      # 1. Checkout GitHub repository
       - name: Checkout source code
         uses: actions/checkout@v4
 
-      # 2. Debug GitHub OIDC claims
-      - name: Debug GitHub OIDC claims
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          TOKEN_JSON=$(curl -fsS \
-            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            --get \
-            --data-urlencode "audience=sts.amazonaws.com" \
-            "$ACTIONS_ID_TOKEN_REQUEST_URL")
-
-          ID_TOKEN=$(printf '%s' "$TOKEN_JSON" | python3 -c \
-            'import json,sys; print(json.load(sys.stdin)["value"])')
-
-          OIDC_TOKEN="$ID_TOKEN" python3 - <<'PY'
-          import os
-          import json
-          import base64
-
-          token = os.environ["OIDC_TOKEN"]
-          payload = token.split(".")[1]
-          payload += "=" * (-len(payload) % 4)
-
-          claims = json.loads(
-              base64.urlsafe_b64decode(payload)
-          )
-
-          for key in [
-              "iss",
-              "aud",
-              "sub",
-              "repository",
-              "repository_id",
-              "repository_owner_id",
-              "ref"
-          ]:
-              print(f"{key}: {claims.get(key)}")
-          PY
-
-      # 3. Configure AWS credentials using OIDC
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -81,17 +39,13 @@ jobs:
           aws-region: us-east-1
           audience: sts.amazonaws.com
 
-      # 4. Verify AWS connection
       - name: Verify AWS identity
-        run: |
-          aws sts get-caller-identity
+        run: aws sts get-caller-identity
 
-      # 5. Login to Amazon ECR
       - name: Login to Amazon ECR
         id: ecr
         uses: aws-actions/amazon-ecr-login@v2
 
-      # 6. Build and push Docker image
       - name: Build and push Docker image
         env:
           ECR_REGISTRY: ${{ steps.ecr.outputs.registry }}
@@ -100,20 +54,18 @@ jobs:
           set -euo pipefail
 
           docker build \
-            -t "$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" \
-            ./backend
+            --file Dockerfile \
+            --tag "$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" \
+            .
 
           docker tag \
             "$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" \
             "$ECR_REGISTRY/$ECR_REPOSITORY:latest"
 
-          docker push \
-            "$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
+          docker push "$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
 
-          docker push \
-            "$ECR_REGISTRY/$ECR_REPOSITORY:latest"
+          docker push "$ECR_REGISTRY/$ECR_REPOSITORY:latest"
 
-      # 7. Deploy updated image to ECS
       - name: Deploy to ECS
         run: |
           aws ecs update-service \
@@ -121,17 +73,13 @@ jobs:
             --service "$ECS_SERVICE" \
             --force-new-deployment
 
-      # 8. Wait for ECS deployment
       - name: Wait for ECS service stability
         run: |
           aws ecs wait services-stable \
             --cluster "$ECS_CLUSTER" \
             --services "$ECS_SERVICE"
 
-      # 9. Deployment summary
       - name: Deployment completed
         run: |
-          echo "Docker image pushed successfully."
-          echo "ECS deployment completed."
-          echo "Cluster: $ECS_CLUSTER"
-          echo "Service: $ECS_SERVICE"
+          echo "Docker image pushed successfully"
+          echo "ECS deployment completed"
