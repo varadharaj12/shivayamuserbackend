@@ -1,0 +1,13 @@
+{
+  "name": "userbackend-alb-demo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Minimal Node.js API for validating an AWS ECS Fargate service behind an Application Load Balancer",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "4.21.2"
+  }
+}
